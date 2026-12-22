@@ -20,12 +20,13 @@ type DiskReport struct {
 
 // MetricsPayload — структура для отправки на Django-бэкенд с типом агента
 type MetricsPayload struct {
-	ServerToken string       `json:"server_token"`
-	AgentType   string       `json:"agent_type"`
-	CPUUsage    float64      `json:"cpu_usage"`
-	MemUsage    float64      `json:"ram_usage"`   // <-- ПРОВЕРЬ ТУТ: имя поля MemUsage
-	DiskUsage   float64      `json:"disk_usage"`
-	Disks       []DiskReport `json:"disks"`
+	ServerToken   string               `json:"server_token"`
+	AgentType     string               `json:"agent_type"`
+	CPUUsage      float64              `json:"cpu_usage"`
+	MemUsage      float64              `json:"ram_usage"` // <-- ПРОВЕРЬ ТУТ: имя поля MemUsage
+	DiskUsage     float64              `json:"disk_usage"`
+	Disks         []DiskReport         `json:"disks"`
+	ServiceChecks []ServiceCheckResult `json:"service_checks,omitempty"`
 }
 
 // Подключаем системные DLL Windows
@@ -43,6 +44,10 @@ func StartMetricsPoller(backendURL, token string) {
 	defer ticker.Stop()
 
 	fmt.Println("🚀 [INIT] Фоновый сбор системных метрик Windows запущен в пакете services...")
+
+	startServiceCheckConfigPoller(
+		ServiceChecksEndpoint(backendURL), token, serviceCheckConfigPollInterval,
+	)
 
 	client := &http.Client{Timeout: 5 * time.Second}
 
@@ -73,12 +78,13 @@ func collectAndSend(client *http.Client, url, token string, lastIdle, lastKernel
 
 	// 3. Наполняем структуру, добавляя поле DiskUsage
 	payload := MetricsPayload{
-		ServerToken: token,
-		AgentType:   "windows_metric_agent",
-		CPUUsage:    cpuUsage,
-		MemUsage:    getWindowsRAM(),
-		DiskUsage:   cDrivePercent,
-		Disks:       disksList,
+		ServerToken:   token,
+		AgentType:     "windows_metric_agent",
+		CPUUsage:      cpuUsage,
+		MemUsage:      getWindowsRAM(),
+		DiskUsage:     cDrivePercent,
+		Disks:         disksList,
+		ServiceChecks: collectServiceCheckResults(),
 	}
 
 	// Обновили лог, чтобы видеть процент диска C: прямо в консоли
@@ -122,7 +128,7 @@ func getWindowsDisks() []DiskReport {
 
 	for i := 0; i < 26; i++ {
 		if (bitmask & (1 << uint(i))) != 0 {
-			driveLetter := string(rune('A' + i)) + ":"
+			driveLetter := string(rune('A'+i)) + ":"
 
 			var freeBytes, totalBytes, totalFreeBytes uint64
 			drivePtr, _ := syscall.UTF16PtrFromString(driveLetter + "\\")
@@ -208,7 +214,7 @@ func sendMetrics(client *http.Client, url string, payload MetricsPayload) {
 	req.Header.Set("X-Agent-Type", payload.AgentType)
 	req.Header.Set("X-Agent-Token", payload.ServerToken)
 
-	resp, err := client.Do(req)
+	resp, err := DoRequest(req, 5*time.Second)
 	if err != nil {
 		return
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 
 	// Укажи название своего модуля из go.mod, например:
 	"windows-metric-agent/services"
@@ -13,7 +14,7 @@ func main() {
 
 	metricsURL := os.Getenv("HOSTPULSE_METRICS_URL")
 	if metricsURL == "" {
-		metricsURL = "https://zedform.kz"
+		metricsURL = "https://hostpulse.link"
 	}
 
 	agentToken := os.Getenv("HOSTPULSE_TOKEN")
@@ -24,6 +25,8 @@ func main() {
 
 	fmt.Printf(" [INFO] Эндпоинт отправки телеметрии: %s\n", metricsURL)
 
-	// Запускаем
+	edgeRouter := services.InitEdgeClient(metricsURL, 6, 20*time.Second)
+	defer edgeRouter.Stop()
+
 	services.StartMetricsPoller(metricsURL, agentToken)
 }
